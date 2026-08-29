@@ -2,7 +2,7 @@
 
 Automatically casts the Habitica warrior skill "Brutal Smash" every day at 7am — as many times as your mana allows in that one run.
 
-Brutal Smash costs 10 mana, requires the `warrior` class, and only works while your party has an active boss quest. The script drains your mana down below 10 (or stops earlier if the boss quest ends), then stops until the next day.
+Brutal Smash costs 10 mana, requires the `warrior` class, and targets a task (habit/daily/todo) — it makes that task more blue/less red, and additionally deals bonus damage to your party's boss if a boss quest happens to be active. The script auto-picks the first incomplete task each run and casts on it repeatedly, draining mana down below 10, then stops until the next day.
 
 ## 1. Get your Habitica credentials
 
@@ -51,7 +51,7 @@ Every run appends a summary line to `run.log`, e.g.:
 [2026-08-30 07:00:01] SUMMARY: cast Brutal Smash 4 time(s) this run. Remaining mp: 3.0. Stopped because: mp below 10.
 ```
 
-If conditions aren't met (wrong class, no active boss quest, API error), it logs why and does nothing else — no alerts, just a log line.
+If conditions aren't met (wrong class, no incomplete task to target, API error), it logs why and does nothing else — no alerts, just a log line.
 
 ## Requirements
 

@@ -12,6 +12,7 @@ import requests
 API_BASE = "https://habitica.com/api/v3"
 CAST_ENDPOINT = f"{API_BASE}/user/class/cast/smash"
 USER_ENDPOINT = f"{API_BASE}/user"
+TASKS_ENDPOINT = f"{API_BASE}/tasks/user"
 TIMEOUT = 10  # seconds
 MANA_COST = 10
 REQUIRED_CLASS = "warrior"
@@ -43,8 +44,19 @@ def fetch_user_stats(headers: dict) -> dict:
     return resp.json()["data"]["stats"]
 
 
-def cast_brutal_smash(headers: dict) -> dict:
-    resp = requests.post(CAST_ENDPOINT, headers=headers, timeout=TIMEOUT)
+def fetch_target_task_id(headers: dict) -> str | None:
+    """Brutal Smash targets a task (habit/daily/todo). Pick the first incomplete one."""
+    resp = requests.get(TASKS_ENDPOINT, headers=headers, timeout=TIMEOUT)
+    resp.raise_for_status()
+    for task in resp.json()["data"]:
+        if task.get("type") in ("daily", "todo") and task.get("completed"):
+            continue
+        return task["_id"]
+    return None
+
+
+def cast_brutal_smash(headers: dict, target_id: str) -> dict:
+    resp = requests.post(CAST_ENDPOINT, headers=headers, params={"targetId": target_id}, timeout=TIMEOUT)
     if resp.status_code >= 400:
         try:
             message = resp.json().get("message", resp.text)
@@ -75,9 +87,20 @@ def main() -> int:
         log(f"SKIP: user class is '{user_class}', not '{REQUIRED_CLASS}'.")
         return 0
 
+    try:
+        target_id = fetch_target_task_id(headers)
+    except requests.RequestException as e:
+        log(f"SKIP: could not reach Habitica API to fetch tasks ({e}).")
+        return 0
+
+    if target_id is None:
+        log("SKIP: no incomplete task available to target.")
+        return 0
+
     if args.dry_run:
         possible_casts = int(mp // MANA_COST)
-        log(f"DRY RUN: class={user_class}, mp={mp:.1f} — would attempt up to {possible_casts} cast(s).")
+        log(f"DRY RUN: class={user_class}, mp={mp:.1f}, target_task={target_id} — "
+            f"would attempt up to {possible_casts} cast(s).")
         return 0
 
     casts = 0
@@ -89,7 +112,7 @@ def main() -> int:
             break
 
         try:
-            result = cast_brutal_smash(headers)
+            result = cast_brutal_smash(headers, target_id)
         except RuntimeError as e:
             # Realistic 4xx cases: no active boss quest, quest boss died mid-loop,
             # insufficient mana (race condition since last check), wrong class, etc.
