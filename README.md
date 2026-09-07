@@ -39,7 +39,7 @@ And add (replacing the placeholders with your real values):
 HABITICA_USER_ID=your-user-id-here
 HABITICA_API_TOKEN=your-api-token-here
 0 7 * * * /usr/bin/python3 /home/avnee/habitica-brutal-smash/brutal_smash.py >> /home/avnee/habitica-brutal-smash/run.log 2>&1
-*/15 * * * * /usr/bin/python3 /home/avnee/habitica-brutal-smash/quest_autoaccept.py >> /home/avnee/habitica-brutal-smash/quest_autoaccept.log 2>&1
+*/5 * * * * /usr/bin/python3 /home/avnee/habitica-brutal-smash/quest_autoaccept.py >> /home/avnee/habitica-brutal-smash/quest_autoaccept.log 2>&1
 ```
 
 The credential lines only need to be set once — they apply to every job listed below them, including `quest_autoaccept.py` (see below).
@@ -58,7 +58,7 @@ If conditions aren't met (wrong class, no incomplete task to target, API error),
 
 ## Auto-accepting party quest invites
 
-`quest_autoaccept.py` checks every 15 minutes whether your Habitica party has a pending quest invite (`RSVPNeeded`) and accepts it automatically, so quests start promptly even if no one's around to click Accept.
+`quest_autoaccept.py` checks every 5 minutes whether your Habitica party has a pending quest invite (`RSVPNeeded`) and accepts it automatically, so quests start promptly even if no one's around to click Accept.
 
 It uses the same `HABITICA_USER_ID`/`HABITICA_API_TOKEN` credentials as `brutal_smash.py` above — no separate setup needed.
 

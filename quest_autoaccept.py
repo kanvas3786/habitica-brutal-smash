@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Automatically accept pending Habitica party quest invitations, checked every 15 minutes via cron."""
+"""Automatically accept pending Habitica party quest invitations, checked every 5 minutes via cron."""
 
+import json
 import os
 import sys
 import argparse
@@ -9,6 +10,7 @@ from datetime import datetime
 import requests
 
 API_BASE = "https://habitica.com/api/v3"
+USER_ENDPOINT = f"{API_BASE}/user"
 PARTY_ENDPOINT = f"{API_BASE}/groups/party"
 QUEST_ACCEPT_ENDPOINT_TMPL = f"{API_BASE}/groups/{{group_id}}/quests/accept"
 TIMEOUT = 10  # seconds
@@ -32,8 +34,22 @@ def get_headers() -> dict:
     }
 
 
-def fetch_party(headers: dict) -> dict | None:
-    """Return the user's party group object, or None if not in a party."""
+def fetch_user_party(headers: dict) -> dict:
+    """Return the current user's own `party` sub-document from /api/v3/user.
+
+    This is the only place Habitica exposes `quest.RSVPNeeded` — the
+    /groups/party endpoint's quest object does NOT carry that field, it only
+    has key/active/leader/members/extra. Checking RSVPNeeded on the group
+    endpoint (as this script used to) always evaluates false, even with a
+    real pending invite, because the field simply isn't there.
+    """
+    resp = requests.get(USER_ENDPOINT, headers=headers, params={"userFields": "party"}, timeout=TIMEOUT)
+    resp.raise_for_status()
+    return resp.json()["data"].get("party") or {}
+
+
+def fetch_group_party(headers: dict) -> dict | None:
+    """Return the party group object (for extra debug context), or None if not in a party."""
     resp = requests.get(PARTY_ENDPOINT, headers=headers, timeout=TIMEOUT)
     if resp.status_code == 404:
         return None
@@ -63,21 +79,42 @@ def main() -> int:
     args = parser.parse_args()
 
     headers = get_headers()
+    my_user_id = headers["x-api-user"]
 
     try:
-        party = fetch_party(headers)
+        user_party = fetch_user_party(headers)
     except requests.RequestException as e:
-        log(f"SKIP: could not reach Habitica API to fetch party ({e}).")
+        log(f"SKIP: could not reach Habitica API to fetch user party ({e}).")
         return 0
 
-    if party is None:
+    log(f"DEBUG: user.party = {json.dumps(user_party)}")
+
+    group_id = user_party.get("_id")
+    if not group_id:
         log("SUMMARY: not in a party — nothing to do.")
         return 0
 
-    quest = party.get("quest") or {}
+    quest = user_party.get("quest") or {}
     rsvp_needed = bool(quest.get("RSVPNeeded"))
     quest_key = quest.get("key")
-    group_id = party.get("_id")
+
+    # Extra debug context from the group endpoint — not used for the
+    # accept/skip decision (that field lives only on the user endpoint,
+    # see fetch_user_party docstring), but useful to cross-check while
+    # debugging, e.g. seeing every member's RSVP state.
+    try:
+        group_party = fetch_group_party(headers)
+        if group_party is not None:
+            group_quest = group_party.get("quest") or {}
+            log(f"DEBUG: groups/party quest = {json.dumps(group_quest)}")
+            members = group_quest.get("members") or {}
+            log(f"DEBUG: my RSVP entry in group quest.members[{my_user_id}] = {members.get(my_user_id, '<missing>')}")
+        else:
+            log("DEBUG: groups/party returned 404 (not in a party) — inconsistent with user.party having an _id.")
+    except requests.RequestException as e:
+        log(f"DEBUG: could not fetch groups/party for extra context ({e}).")
+
+    log(f"DEBUG: quest_key={quest_key!r} rsvp_needed={rsvp_needed} group_id={group_id!r}")
 
     if not rsvp_needed:
         log("SUMMARY: no pending quest invite.")
@@ -88,7 +125,7 @@ def main() -> int:
         return 0
 
     try:
-        accept_quest(headers, group_id)
+        result = accept_quest(headers, group_id)
     except RuntimeError as e:
         log(f"SUMMARY: failed to accept quest '{quest_key}' — {e}.")
         return 0
@@ -96,6 +133,7 @@ def main() -> int:
         log(f"SUMMARY: network error while accepting quest '{quest_key}' ({e}).")
         return 0
 
+    log(f"DEBUG: accept response = {json.dumps(result)}")
     log(f"SUMMARY: accepted quest invite '{quest_key}' in party {group_id}.")
     return 0
 
